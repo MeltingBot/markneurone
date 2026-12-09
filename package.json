@@ -1,6 +1,6 @@
 {
   "name": "markneurone",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "private": true,
   "type": "module",
   "description": "Annotated document reading plugin for ZeroNeurone (PDF, DOCX, ODT, TXT, Markdown; highlights to graph elements, local OCR)",
