@@ -151,7 +151,8 @@ export const isEmptyValue = (value: ZnProperty['value']) => value === null || va
  * empty (one offered by a tag), otherwise it is appended.
  */
 export function withProperty(properties: ZnProperty[], property: ZnProperty): ZnProperty[] {
-  const empty = properties.findIndex((pr) => pr.key === property.key && isEmptyValue(pr.value));
+  const key = property.key.toLowerCase();
+  const empty = properties.findIndex((pr) => pr.key.toLowerCase() === key && isEmptyValue(pr.value));
   return empty < 0 ? [...properties, property] : properties.map((pr, i) => (i === empty ? property : pr));
 }
 

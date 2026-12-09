@@ -24,6 +24,10 @@ describe('withProperty', () => {
     expect(withProperty(list, siren)).toEqual([list[0], siren, list[2]]);
   });
 
+  it('finds the empty property whatever the case of its key', () => {
+    expect(withProperty([{ key: 'Siren', value: null }], siren)).toEqual([siren]);
+  });
+
   it('treats blank text as empty', () => {
     expect(withProperty([{ key: 'SIREN', value: '  ' }], siren)).toEqual([siren]);
   });

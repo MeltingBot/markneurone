@@ -367,6 +367,8 @@ function SuggestedPropertiesDialog(p: { env: Env; tag: string; offered: ZnProper
       // Not the reader's Escape (minimize), nor the surrounding form's.
       e.stopPropagation();
       if (e.key === 'Escape') p.onClose();
+      // Enter on a box ticks nothing and must not create the element of the form around.
+      else if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault();
     },
   },
     h('div', { className: 'absolute inset-0 bg-black/20', onClick: p.onClose, 'aria-hidden': true }),
