@@ -92,9 +92,15 @@ function placementPosition(): { x: number; y: number } {
   return freePosition(center, store().elements.map((e: ZnElement) => e.position), bounds);
 }
 
-export async function createElement(label: string, tags: string[], anchor: string, near?: { x: number; y: number }): Promise<ZnElement> {
+export async function createElement(
+  label: string,
+  tags: string[],
+  anchor: string,
+  near?: { x: number; y: number },
+  properties: ZnProperty[] = [],
+): Promise<ZnElement> {
   const position = near ? freePosition(near, store().elements.map((e: ZnElement) => e.position)) : placementPosition();
-  const el = await store().createElement(label, position, { tags, source: anchor });
+  const el = await store().createElement(label, position, { tags, source: anchor, ...(properties.length ? { properties } : {}) });
   await registerTags(tags);
   return el;
 }
@@ -138,11 +144,31 @@ export async function attachImage(elementId: string, file: File): Promise<void> 
   await store().addAsset(elementId, file);
 }
 
+export const isEmptyValue = (value: ZnProperty['value']) => value === null || value === undefined || (typeof value === 'string' && !value.trim());
+
+/**
+ * The property added to a list: it fills a property of the same key left
+ * empty (one offered by a tag), otherwise it is appended.
+ */
+export function withProperty(properties: ZnProperty[], property: ZnProperty): ZnProperty[] {
+  const empty = properties.findIndex((pr) => pr.key === property.key && isEmptyValue(pr.value));
+  return empty < 0 ? [...properties, property] : properties.map((pr, i) => (i === empty ? property : pr));
+}
+
+/** Properties offered by a tag, added with no value; a key the element already has is skipped. */
+export async function addEmptyProperties(elementId: string, properties: ZnProperty[]): Promise<void> {
+  const el = getElement(elementId);
+  if (!el) throw new Error('element not found');
+  const have = new Set(el.properties.map((pr) => pr.key.toLowerCase()));
+  const added = properties.filter((pr) => !have.has(pr.key.toLowerCase()));
+  if (added.length) await store().updateElement(elementId, { properties: [...el.properties, ...added] });
+}
+
 export async function addProperty(elementId: string, property: ZnProperty, anchor: string): Promise<void> {
   const el = getElement(elementId);
   if (!el) throw new Error('element not found');
   await store().updateElement(elementId, {
-    properties: [...el.properties, property],
+    properties: withProperty(el.properties, property),
     source: appendAnchor(el.source, anchor),
   });
 }
@@ -160,7 +186,7 @@ export async function addEventProperty(elementId: string, eventId: string, prope
   const ev = el?.events.find((e) => e.id === eventId);
   if (!el || !ev) throw new Error('event not found');
   await store().updateElement(elementId, {
-    events: el.events.map((e) => (e.id === eventId ? { ...e, properties: [...(e.properties ?? []), property], source: appendAnchor(e.source, anchor) } : e)),
+    events: el.events.map((e) => (e.id === eventId ? { ...e, properties: withProperty(e.properties ?? [], property), source: appendAnchor(e.source, anchor) } : e)),
     source: appendAnchor(el.source, anchor),
   });
 }
@@ -213,7 +239,7 @@ export async function updateLink(id: string, changes: Partial<Pick<ZnLink, 'labe
 export async function addLinkProperty(linkId: string, property: ZnProperty, anchor: string): Promise<void> {
   const link = getLink(linkId);
   if (!link) throw new Error('link not found');
-  await store().updateLink(linkId, { properties: [...(link.properties ?? []), property], source: appendAnchor(link.source, anchor) });
+  await store().updateLink(linkId, { properties: withProperty(link.properties ?? [], property), source: appendAnchor(link.source, anchor) });
 }
 
 export async function attachLinkAnchor(linkId: string, anchor: string): Promise<void> {

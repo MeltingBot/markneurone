@@ -14,7 +14,41 @@ vi.mock('../hostAPI.ts', () => ({
     },
   }),
 }));
-const { detachAnchor, freePosition } = await import('./graphWriter.ts');
+const { addProperty, detachAnchor, freePosition, withProperty } = await import('./graphWriter.ts');
+
+describe('withProperty', () => {
+  const siren = { key: 'SIREN', value: '732829320', type: 'text' as const };
+
+  it('fills a property of the same key left empty, in place', () => {
+    const list = [{ key: 'Nom', value: 'ACME', type: 'text' as const }, { key: 'SIREN', value: null, type: 'text' as const }, { key: 'Ville', value: null }];
+    expect(withProperty(list, siren)).toEqual([list[0], siren, list[2]]);
+  });
+
+  it('treats blank text as empty', () => {
+    expect(withProperty([{ key: 'SIREN', value: '  ' }], siren)).toEqual([siren]);
+  });
+
+  it('appends when the key holds a value, false and 0 included', () => {
+    const filled = [{ key: 'SIREN', value: '552100554' }];
+    expect(withProperty(filled, siren)).toEqual([...filled, siren]);
+    const actif = { key: 'Actif', value: true, type: 'boolean' as const };
+    expect(withProperty([{ key: 'Actif', value: false, type: 'boolean' as const }], actif)).toHaveLength(2);
+    expect(withProperty([{ key: 'Effectif', value: 0, type: 'number' as const }], { key: 'Effectif', value: 12, type: 'number' as const })).toHaveLength(2);
+  });
+
+  it('appends when no property has the key', () => {
+    expect(withProperty([], siren)).toEqual([siren]);
+  });
+});
+
+describe('addProperty', () => {
+  it('fills the empty property and anchors the passage on the element', async () => {
+    state.updates = [];
+    state.elements = [{ id: 'el', source: '', events: [], properties: [{ key: 'SIREN', value: null, type: 'text' }] }];
+    await addProperty('el', { key: 'SIREN', value: '732829320', type: 'text' }, '[pv.pdf p.2](mn:1a2b3c4d)');
+    expect(state.updates).toEqual([['el', { properties: [{ key: 'SIREN', value: '732829320', type: 'text' }], source: '[pv.pdf p.2](mn:1a2b3c4d)' }]]);
+  });
+});
 
 describe('detachAnchor', () => {
   const ID = '1a2b3c4d-0000-4000-8000-000000000000';

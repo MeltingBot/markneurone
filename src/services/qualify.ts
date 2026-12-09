@@ -62,6 +62,8 @@ export interface ElementOptions {
   attachImage?: boolean;
   /** Where the new element should go on the canvas, near a free spot. */
   near?: { x: number; y: number };
+  /** Properties the new element starts with (a tag's, left empty). */
+  properties?: ZnProperty[];
 }
 
 /** The framed picture as a file named after the document and page, e.g. "PV n° 347 p.3.jpg". */
@@ -83,7 +85,7 @@ export async function qualifyAsNewElement(ctx: DocumentContext, passage: Passage
   const drafted = draft(ctx, passage, 'element');
   // A picture has no text: its passage is the name given to it.
   const a = passage.area ? { ...drafted, text: label } : withValidatedText(drafted, label);
-  const el = await graph.createElement(label, tags, anchorOf(ctx, a), options.near);
+  const el = await graph.createElement(label, tags, anchorOf(ctx, a), options.near, options.properties);
   await saveAnnotation(ctx.dossierId, { ...a, targetId: el.id, created: true });
   await attachArea(ctx, passage, el.id, options);
   return el.id;

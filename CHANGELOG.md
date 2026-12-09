@@ -1,5 +1,10 @@
 # Changelog
 
+## Non publié
+
+- Tags : ajouter à un élément un tag du référentiel propose ses propriétés suggérées, comme dans ZeroNeurone. Les propriétés cochées sont ajoutées vides, sur un élément existant comme sur un élément en cours de création.
+- Propriétés : un passage rattaché à une propriété restée vide la remplit. En mode « Existante », choisir une propriété vide affiche sa valeur, reprise du passage et modifiable. En mode « Nouvelle », une propriété vide de l'élément reste proposée et se remplit au lieu d'être ajoutée une seconde fois. La lecture des formulaires remplit de même une propriété vide de même nom.
+
 ## 1.10.1 (2026-11-28)
 
 - Formulaires : un pied de page répété sur chaque page n'est plus lu ni signalé lorsqu'il se termine par le numéro de la page (« ... page 1/2 »). Seuls les vrais numéros de page sont ignorés : une ligne qui change par un autre nombre (un total) reste lue.

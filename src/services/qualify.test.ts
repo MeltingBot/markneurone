@@ -84,7 +84,7 @@ describe('framed picture', () => {
 
   it('makes an element named by the user, with the picture on it', async () => {
     await qualifyAsNewElement(ctx, picture, 'Photo du véhicule', ['Véhicule'], { attachImage: true });
-    expect(calls[0]).toEqual({ fn: 'createElement', args: ['Photo du véhicule', ['Véhicule'], '[PV n° 347 p.3](mn:1a2b3c4d)', undefined] });
+    expect(calls[0]).toEqual({ fn: 'createElement', args: ['Photo du véhicule', ['Véhicule'], '[PV n° 347 p.3](mn:1a2b3c4d)', undefined, undefined] });
     expect(saved[0]).toMatchObject({ kind: 'element', targetId: 'new', text: 'Photo du véhicule', area: true, quads: picture.quads });
     expect(saved[0]).not.toHaveProperty('textRange');
     const image = calls.find((c) => c.fn === 'attachImage');

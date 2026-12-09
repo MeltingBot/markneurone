@@ -333,12 +333,80 @@ function TagColorButton(p: { env: Env; tag: string }) {
   });
 }
 
+/** Properties a tag of the referential suggests that the element does not have yet. */
+function tagSuggestions(tagSets: ZnTagSet[], tag: string, keys: string[]): ZnPropertyDefinition[] {
+  const have = new Set(keys.map((k) => k.toLowerCase()));
+  return (tagSets.find((ts) => ts.name === tag)?.suggestedProperties ?? []).filter((d) => !have.has(d.key.toLowerCase()));
+}
+
+/**
+ * The properties of a tag just added, all checked, as in ZN's
+ * SuggestedPropertiesPopup: those kept are added with no value.
+ */
+function SuggestedPropertiesDialog(p: { env: Env; tag: string; offered: ZnPropertyDefinition[]; onApply: (properties: ZnProperty[]) => void; onClose: () => void }) {
+  const { api, React, h } = host();
+  const { X, Check } = api.icons;
+  const { env, offered } = p;
+  const [selected, setSelected] = React.useState<Set<string>>(() => new Set(offered.map((d) => d.key)));
+  const allSelected = selected.size === offered.length;
+  const toggle = (key: string) => {
+    const next = new Set(selected);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setSelected(next);
+  };
+  const apply = () => {
+    p.onApply(offered.filter((d) => selected.has(d.key)).map((d) => ({ key: d.key, value: null, type: d.type })));
+    p.onClose();
+  };
+  const titleId = React.useId();
+  // Rendered in the reader's own tree: the reader may sit in a window of its own.
+  return h('div', {
+    className: 'fixed inset-0 z-[9990] flex items-center justify-center',
+    onKeyDown: (e: ReactTypes.KeyboardEvent) => {
+      // Not the reader's Escape (minimize), nor the surrounding form's.
+      e.stopPropagation();
+      if (e.key === 'Escape') p.onClose();
+    },
+  },
+    h('div', { className: 'absolute inset-0 bg-black/20', onClick: p.onClose, 'aria-hidden': true }),
+    h('div', { role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId, className: 'relative bg-bg-primary border border-border-default rounded shadow-lg max-w-sm w-full mx-4' },
+      h('div', { className: 'flex items-center justify-between px-3 py-2 border-b border-border-default' },
+        h('span', { id: titleId, className: 'text-xs font-medium text-text-primary' }, env.t('suggested_for', { name: p.tag })),
+        h('button', { type: 'button', onClick: p.onClose, 'aria-label': env.t('suggested_ignore'), className: 'p-1 hover:bg-bg-secondary rounded transition-colors' },
+          h(X, { size: 14, className: 'text-text-tertiary' }))),
+      h('div', { className: 'p-2 max-h-64 overflow-y-auto' },
+        offered.map((d) =>
+          h('label', { key: d.key, className: 'flex items-center gap-2 px-2 py-1.5 hover:bg-bg-secondary rounded cursor-pointer' },
+            h('input', { type: 'checkbox', checked: selected.has(d.key), onChange: () => toggle(d.key), className: 'w-3.5 h-3.5 rounded border-border-default accent-accent' }),
+            h('span', { className: 'text-xs text-text-primary flex-1' }, d.key),
+            h('span', { className: 'text-[10px] text-text-tertiary' }, env.t(`type_${d.type}`))))),
+      h('div', { className: 'flex items-center justify-between px-3 py-2 border-t border-border-default bg-bg-secondary' },
+        h('button', { type: 'button', onClick: () => setSelected(allSelected ? new Set() : new Set(offered.map((d) => d.key))), className: 'text-xs text-text-secondary hover:text-text-primary transition-colors' },
+          env.t(allSelected ? 'suggested_deselect_all' : 'suggested_select_all')),
+        h('div', { className: 'flex gap-2' },
+          h('button', { type: 'button', onClick: p.onClose, className: 'px-3 py-1 text-xs text-text-secondary hover:text-text-primary transition-colors' }, env.t('suggested_ignore')),
+          h('button', {
+            type: 'button',
+            autoFocus: true,
+            onClick: apply,
+            disabled: selected.size === 0,
+            className: 'px-3 py-1 text-xs bg-accent text-white rounded hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-1',
+          }, h(Check, { size: 12 }), env.t('suggested_apply'), selected.size > 0 ? ` (${selected.size})` : '')))));
+}
+
 /**
  * Tags as in ZN's panel (TagsEditor): chips, an "Add" button opening an
  * input with the dossier's tags and TagSets, Enter to create a new one.
- * The color dot of each chip sets the tag color.
+ * The color dot of each chip sets the tag color. With `suggest`, a tag of
+ * the referential added offers its properties the element lacks, as in ZN.
  */
-function TagsEditor(p: { env: Env; tags: string[]; onChange: (tags: string[]) => void }) {
+function TagsEditor(p: {
+  env: Env;
+  tags: string[];
+  onChange: (tags: string[]) => void;
+  suggest?: { keys: string[]; onApply: (tag: string, properties: ZnProperty[]) => void };
+}) {
   const { api, React, h } = host();
   const { X, Plus, Check, Sparkles } = api.icons;
   const { env } = p;
@@ -347,6 +415,7 @@ function TagsEditor(p: { env: Env; tags: string[]; onChange: (tags: string[]) =>
   const [value, setValue] = React.useState('');
   const [open, setOpen] = React.useState(false);
   const [index, setIndex] = React.useState(-1);
+  const [offer, setOffer] = React.useState<{ tag: string; offered: ZnPropertyDefinition[] } | null>(null);
   const existingTags: string[] = api.stores.useDossierStore(
     (s: { currentDossier: { settings: { existingTags: string[] } } | null }) => s.currentDossier?.settings.existingTags ?? NO_TAGS,
   );
@@ -368,10 +437,15 @@ function TagsEditor(p: { env: Env; tags: string[]; onChange: (tags: string[]) =>
 
   const add = (tag?: string) => {
     const name = (tag ?? value).trim();
+    const offered = name && !p.tags.includes(name) && p.suggest ? tagSuggestions(env.tagSets, name, p.suggest.keys) : [];
     if (name && !p.tags.includes(name)) p.onChange([...p.tags, name]);
     setValue('');
     setIndex(-1);
-    inputRef.current?.focus();
+    if (offered.length) {
+      setAdding(false);
+      setOpen(false);
+      setOffer({ tag: name, offered });
+    } else inputRef.current?.focus();
   };
   const close = () => {
     setValue('');
@@ -463,7 +537,16 @@ function TagsEditor(p: { env: Env; tags: string[]; onChange: (tags: string[]) =>
             },
             className: 'inline-flex items-center gap-1 px-2 py-0.5 text-xs text-text-tertiary hover:text-text-secondary hover:bg-bg-tertiary rounded border border-dashed border-border-default',
           }, h(Plus, { size: 12 }), env.t('tag_add'))),
-    !p.tags.length && !adding ? h('p', { className: 'text-xs text-text-tertiary' }, env.t('no_tags')) : null);
+    !p.tags.length && !adding ? h('p', { className: 'text-xs text-text-tertiary' }, env.t('no_tags')) : null,
+    offer && p.suggest
+      ? h(SuggestedPropertiesDialog, {
+          env,
+          tag: offer.tag,
+          offered: offer.offered,
+          onApply: (properties: ZnProperty[]) => p.suggest!.onApply(offer.tag, properties),
+          onClose: () => setOffer(null),
+        })
+      : null);
 }
 
 const NO_TAGS: string[] = [];
@@ -514,7 +597,10 @@ function NewElementForm(p: { env: Env; passage: Passage; onCreated: (id: string)
   const [busy, setBusy] = React.useState(false);
   // Framed picture: it goes onto the element unless the user unticks it.
   const [attachImage, setAttachImage] = React.useState(true);
-  const options = { attachImage: !!passage.area && attachImage };
+  /** Properties kept from each tag's suggestions; a tag taken off takes its own away. */
+  const [tagProperties, setTagProperties] = React.useState<Record<string, ZnProperty[]>>({});
+  const properties = tags.flatMap((tag) => tagProperties[tag] ?? []);
+  const options = { attachImage: !!passage.area && attachImage, properties };
   const [existingId, setExistingId] = React.useState<string | null>(null);
 
   const candidates = React.useMemo(() => {
@@ -578,7 +664,15 @@ function NewElementForm(p: { env: Env; passage: Passage; onCreated: (id: string)
     h(ChecksumWarning, { env, passage })),
   h('div', { className: 'space-y-1.5' },
     h('label', { className: S.LABEL }, env.t('field_tags')),
-    h(TagsEditor, { env, tags, onChange: setTags })),
+    h(TagsEditor, {
+      env,
+      tags,
+      onChange: setTags,
+      suggest: {
+        keys: properties.map((pr) => pr.key),
+        onApply: (tag: string, offered: ZnProperty[]) => setTagProperties({ ...tagProperties, [tag]: offered }),
+      },
+    })),
   candidates.length
     ? h('div', { className: 'space-y-1.5' },
         h('label', { className: S.LABEL }, env.t('candidates_title')),
@@ -786,6 +880,9 @@ function PropertyDraft(p: PropertyOwner & { env: Env; passage: Passage; onDone: 
     setAttachIndex(match >= 0 ? match : null);
   }
   const attaching = attachMode && existing.length > 0;
+  /** An empty property (offered by a tag) takes the passage's value: the value field shows. */
+  const chosen = attaching && attachIndex !== null ? existing[attachIndex] : undefined;
+  const filling = !!chosen && graph.isEmptyValue(chosen.value);
 
   // A new 'choice' key takes its options here, as in ZN; a known one keeps the dossier's.
   const [options, setOptions] = React.useState('');
@@ -812,12 +909,22 @@ function PropertyDraft(p: PropertyOwner & { env: Env; passage: Passage; onDone: 
       setValue(valueFor(def.type, def.choices ?? []));
     }
   };
+  const pickExisting = (i: number) => {
+    setAttachIndex(i);
+    const pr = existing[i];
+    if (!graph.isEmptyValue(pr.value)) return;
+    const tp = pr.type ?? 'text';
+    setKey(pr.key);
+    setType(tp);
+    setValue(valueFor(tp, defs.get(pr.key)?.choices ?? []));
+  };
+  const valueValid = (type === 'boolean' || !!value.trim()) && (type !== 'choice' || choices.includes(value));
   const valid = attaching
-    ? attachIndex !== null && !!existing[attachIndex]
-    : key.trim() && (type === 'boolean' || value.trim()) && (type !== 'choice' || choices.includes(value)) && (!toEvent || onEvent);
+    ? !!chosen && (!filling || valueValid)
+    : key.trim() && valueValid && (!toEvent || onEvent);
   const submit = async () => {
     setBusy(true);
-    if (attaching) {
+    if (attaching && !filling) {
       const key = existing[attachIndex!].key;
       const ok = await env.run(() => (link ? qualifyAsExistingLinkProperty(env.ctx, passage, link.id, key) : qualifyAsExistingProperty(env.ctx, passage, ownerId, key, onEvent?.id)));
       if (ok) p.onDone();
@@ -895,7 +1002,7 @@ function PropertyDraft(p: PropertyOwner & { env: Env; passage: Passage; onDone: 
             type: 'button',
             role: 'radio',
             'aria-checked': attachIndex === i,
-            onClick: () => setAttachIndex(i),
+            onClick: () => pickExisting(i),
             className: `w-full px-2 py-1.5 text-xs text-left flex items-center gap-2 ${attachIndex === i ? 'bg-accent/10' : 'hover:bg-bg-secondary'}`,
           },
             h('span', { className: `shrink-0 font-medium ${attachIndex === i ? 'text-accent' : 'text-text-secondary'}` }, pr.key),
@@ -904,7 +1011,8 @@ function PropertyDraft(p: PropertyOwner & { env: Env; passage: Passage; onDone: 
     : null,
   attaching ? null : h('div', { className: 'space-y-1' },
     h('label', { className: S.SMALL_LABEL }, env.t('field_key')),
-    h(KeySuggestInput, { env, value: key, suggestions: suggested, exclude: (onEvent ? onEvent.properties ?? [] : ownerProperties(owner)).map((pr) => pr.key), onChange: onKeyChange })),
+    // A key left empty stays offered: the passage fills it.
+    h(KeySuggestInput, { env, value: key, suggestions: suggested, exclude: existing.filter((pr) => !graph.isEmptyValue(pr.value)).map((pr) => pr.key), onChange: onKeyChange })),
   attaching ? null : h('div', { className: 'flex gap-2' },
     h('div', { className: 'space-y-1', style: { width: 120 } },
       h('label', { className: S.SMALL_LABEL }, env.t('field_type')),
@@ -914,7 +1022,7 @@ function PropertyDraft(p: PropertyOwner & { env: Env; passage: Passage; onDone: 
           h('label', { className: S.SMALL_LABEL }, env.t('field_options')),
           h('input', { className: S.INPUT_IN_CARD, value: options, placeholder: env.t('field_options_placeholder'), 'aria-label': env.t('field_options'), onChange: (e: ReactTypes.ChangeEvent<HTMLInputElement>) => setOptions(e.target.value) }))
       : null),
-  attaching
+  attaching && !filling
     ? h(ChecksumWarning, { env, passage })
     : h('div', { className: 'space-y-1' },
         h('label', { className: S.SMALL_LABEL }, env.t('field_value')),
@@ -2188,7 +2296,15 @@ export function ElementSheet(props: Props) {
           h(CommitInput, { className: S.INPUT, value: element.label, ariaLabel: t('field_label'), onCommit: (v: string) => run(() => graph.updateElement(element.id, { label: v })) })),
         h('div', { className: 'space-y-1.5' },
           h('label', { className: S.LABEL }, t('field_tags')),
-          h(TagsEditor, { env, tags: element.tags, onChange: (tags: string[]) => run(() => graph.updateElement(element.id, { tags })) })))),
+          h(TagsEditor, {
+            env,
+            tags: element.tags,
+            onChange: (tags: string[]) => run(() => graph.updateElement(element.id, { tags })),
+            suggest: {
+              keys: element.properties.map((pr) => pr.key),
+              onApply: (_tag: string, properties: ZnProperty[]) => run(() => graph.addEmptyProperties(element.id, properties)),
+            },
+          })))),
     h(Section, { title: t('section_evaluation') },
       h(EvaluationFields, {
         env,
